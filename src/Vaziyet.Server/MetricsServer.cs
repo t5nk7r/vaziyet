@@ -244,7 +244,11 @@ public sealed class MetricsServer(IMetricsSource source, MetricsServerOptions op
             }
         }
         catch { }
-        finally { cts.Cancel(); }
+        finally
+        {
+            // Yayın tarafı önce bittiyse cts çoktan kapatılmıştır; o zaman yapacak bir şey yok.
+            try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        }
     }
 
     private static Task SendAsync(WebSocket ws, AgentMessage msg, CancellationToken ct)

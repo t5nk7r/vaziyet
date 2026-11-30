@@ -96,6 +96,11 @@ public partial class App : Application, ISettingsHost
         {
             settings.GaugeOrder = order.ToList();
             settings.Save();
+        },
+        settings.ShowGpuProcesses, show =>
+        {
+            settings.ShowGpuProcesses = show;
+            settings.Save();
         });
         MainWindow = new MainWindow { DataContext = vm };
         MainWindow.Closing += OnMainWindowClosing;

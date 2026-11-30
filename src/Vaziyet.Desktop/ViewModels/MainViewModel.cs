@@ -24,16 +24,23 @@ public sealed class MainViewModel : ObservableObject
     private int _gpuCount = -1;
     private readonly IReadOnlyList<string> _savedOrder;
     private readonly Action<IReadOnlyList<string>> _saveOrder;
+    private bool _showGpuProcesses;
+    private readonly Action<bool> _saveShowGpuProcesses;
 
     /// <param name="savedOrder">Kullanıcının daha önce sürükleyerek belirlediği sıra (anahtarlar).</param>
     /// <param name="saveOrder">Sıra değişince çağrılır; kalıcı kayıt dışarıda yapılır.</param>
+    /// <param name="showGpuProcesses">Ekran kartı kadranındaki "kullanan programlar" düğmesinin kayıtlı durumu.</param>
+    /// <param name="saveShowGpuProcesses">Düğme değişince çağrılır.</param>
     public MainViewModel(IMetricsSource source, string connectionLabel,
-        IReadOnlyList<string>? savedOrder = null, Action<IReadOnlyList<string>>? saveOrder = null)
+        IReadOnlyList<string>? savedOrder = null, Action<IReadOnlyList<string>>? saveOrder = null,
+        bool showGpuProcesses = false, Action<bool>? saveShowGpuProcesses = null)
     {
         _source = source;
         _connectionText = connectionLabel;
         _savedOrder = savedOrder ?? [];
         _saveOrder = saveOrder ?? (_ => { });
+        _showGpuProcesses = showGpuProcesses;
+        _saveShowGpuProcesses = saveShowGpuProcesses ?? (_ => { });
         source.SnapshotReceived += (_, s) => Application.Current?.Dispatcher.BeginInvoke(() => Apply(s));
         source.StatusChanged += (_, _) => Application.Current?.Dispatcher.BeginInvoke(UpdateHeader);
     }
@@ -80,7 +87,14 @@ public sealed class MainViewModel : ObservableObject
         for (var i = 0; i < s.Gpus.Count; i++)
         {
             if (IsIntegratedBesideDiscrete(s.Gpus, i)) continue;
-            items.Add(new GaugeViewModel($"gpu{i}", "Ekran Kartı", GpuColor) { Subtitle = ShortGpuName(s.Gpus[i].Name) });
+            var gpu = new GaugeViewModel($"gpu{i}", "Ekran Kartı", GpuColor)
+            {
+                Subtitle = ShortGpuName(s.Gpus[i].Name),
+                SupportsProcesses = true,
+                ShowProcesses = _showGpuProcesses,
+            };
+            gpu.PropertyChanged += OnGpuGaugeChanged;
+            items.Add(gpu);
         }
         items.Add(new GaugeViewModel("disk", "Disk", DiskColor));
         items.Add(new GaugeViewModel("net", "Ağ", NetColor) { SecondaryAccent = UploadColor, Unit = "Mbps" });
@@ -104,6 +118,22 @@ public sealed class MainViewModel : ObservableObject
         return gpus[index].DedicatedTotalBytes < DiscreteMinBytes
             && gpus.Any(g => g.DedicatedTotalBytes >= DiscreteMinBytes);
     }
+
+    /// <summary>Bir ekran kartı kadranındaki düğmeye basılınca hepsi aynı duruma gelir ve tercih kaydedilir.</summary>
+    private void OnGpuGaugeChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(GaugeViewModel.ShowProcesses) || sender is not GaugeViewModel changed) return;
+        if (changed.ShowProcesses == _showGpuProcesses) return;
+        _showGpuProcesses = changed.ShowProcesses;
+        foreach (var g in Gauges.OfType<GaugeViewModel>().Where(g => g.SupportsProcesses))
+            g.ShowProcesses = _showGpuProcesses;
+        _saveShowGpuProcesses(_showGpuProcesses);
+    }
+
+    private static string ProcessText(GpuMetrics gpu) =>
+        gpu.Processes is { Count: > 0 } list
+            ? "▸ " + string.Join(", ", list.Select(p => p.Name))
+            : "Kullanan program yok";
 
     private void Apply(MetricsSnapshot s)
     {
@@ -137,6 +167,7 @@ public sealed class MainViewModel : ObservableObject
                     var gpu = s.Gpus[i];
                     SetPercent(g, gpu.UsagePercent);
                     g.Temperature = gpu.TemperatureC ?? double.NaN;
+                    g.ProcessText = ProcessText(gpu);
                     g.DetailText = gpu.DedicatedTotalBytes >= 256L * 1024 * 1024
                         ? $"VRAM {Gb(gpu.DedicatedUsedBytes):0.0} / {Gb(gpu.DedicatedTotalBytes):0.0} GB"
                         : $"Paylaşımlı bellek {Gb(gpu.SharedUsedBytes):0.0} GB";

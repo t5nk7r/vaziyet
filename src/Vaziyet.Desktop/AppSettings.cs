@@ -16,6 +16,9 @@ public sealed class AppSettings
     /// <summary>Windows açılışında başlatma ilk çalıştırmada bir kez açılır; sonra tepsi menüsündeki seçim geçerli.</summary>
     public bool AutoStartConfigured { get; set; }
 
+    /// <summary>Ekran kartı kadranında kartı kullanan programlar gösterilsin mi (kadrandaki küçük düğme).</summary>
+    public bool ShowGpuProcesses { get; set; }
+
     public sealed class ServerSettings
     {
         /// <summary>Ajan API'si açık mı? (varsayılan: yalnızca bu bilgisayardan erişilir)</summary>

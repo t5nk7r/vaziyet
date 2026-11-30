@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.NetworkInformation;
 using Microsoft.Win32;
 using Vaziyet.Collector.Windows.Native;
+using Vaziyet.Core.Diagnostics;
 using Vaziyet.Core.Models;
 
 namespace Vaziyet.Collector.Windows.Sensors;
@@ -92,7 +93,14 @@ internal sealed class GpuSensor : IDisposable
         _engines = q.TryAdd(@"\GPU Engine(*)\Utilization Percentage");
         _dedicated = q.TryAdd(@"\GPU Adapter Memory(*)\Dedicated Usage");
         _shared = q.TryAdd(@"\GPU Adapter Memory(*)\Shared Usage");
+        _processMemory = q.TryAdd(@"\GPU Process Memory(*)\Dedicated Usage");
     }
+
+    private readonly PdhCounter? _processMemory;
+    private readonly Dictionary<int, string> _processNames = [];
+    private readonly Dictionary<string, (TimeSpan Since, string Names)> _heldIdle = [];
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private static readonly TimeSpan HeldIdleReport = TimeSpan.FromSeconds(30);
 
     public List<GpuMetrics> Read()
     {
@@ -109,6 +117,7 @@ internal sealed class GpuSensor : IDisposable
 
         var dedicated = SumByLuid(_dedicated);
         var shared = SumByLuid(_shared);
+        var processMemory = _processMemory?.Values() ?? [];
 
         return Adapters.Select(a =>
         {
@@ -118,12 +127,74 @@ internal sealed class GpuSensor : IDisposable
                 .DefaultIfEmpty(0).Max();
             var dedicatedUsed = (long)dedicated.GetValueOrDefault(a.LuidKey);
             var active = usage >= 1 || dedicatedUsed > 0;
+            var processes = active ? Holders(processMemory, a.LuidKey) : null;
+            ReportHeldWhileIdle(a, usage, processes);
             return new GpuMetrics(a.Name,
                 Math.Round(Math.Clamp(usage, 0, 100), 1),
                 dedicatedUsed, a.DedicatedVideoMemory,
                 (long)shared.GetValueOrDefault(a.LuidKey), a.SharedSystemMemory,
-                _nvidia.Read(a.Name, active));
+                _nvidia.Read(a.Name, active),
+                processes);
         }).ToList();
+    }
+
+    /// <summary>
+    /// Bu kartta bellek tutan programlar (pid_1234_luid_..._phys_0), çoktan aza.
+    /// "System" (pid 4) sürücünün kendi küçük ayırmasıdır, gösterilmez.
+    /// </summary>
+    private List<GpuProcess>? Holders(List<(string Name, double Value)> samples, string luidKey)
+    {
+        var byPid = new Dictionary<int, double>();
+        foreach (var (name, value) in samples)
+        {
+            if (value <= 0 || name.IndexOf(luidKey, StringComparison.OrdinalIgnoreCase) < 0) continue;
+            if (!name.StartsWith("pid_", StringComparison.Ordinal)) continue;
+            var end = name.IndexOf('_', 4);
+            if (end < 0 || !int.TryParse(name.AsSpan(4, end - 4), out var pid) || pid is 0 or 4) continue;
+            byPid[pid] = byPid.GetValueOrDefault(pid) + value;
+        }
+        if (byPid.Count == 0) return null;
+
+        if (_processNames.Count > 500) _processNames.Clear();
+        return byPid
+            .Select(kv => new GpuProcess(ProcessName(kv.Key), (long)kv.Value))
+            .GroupBy(p => p.Name, StringComparer.OrdinalIgnoreCase) // aynı programın birden çok süreci (ör. chrome)
+            .Select(g => new GpuProcess(g.Key, g.Sum(p => p.DedicatedBytes)))
+            .OrderByDescending(p => p.DedicatedBytes)
+            .Take(5)
+            .ToList();
+    }
+
+    private string ProcessName(int pid)
+    {
+        if (_processNames.TryGetValue(pid, out var cached)) return cached;
+        string name;
+        try { using var p = Process.GetProcessById(pid); name = p.ProcessName; }
+        catch { name = $"pid {pid}"; } // süreç az önce kapandı ya da erişilemiyor
+        _processNames[pid] = name;
+        return name;
+    }
+
+    /// <summary>
+    /// Kart boştayken (kullanım %1'in altında) bir program onu 30 sn'den uzun süre tutuyorsa günlüğe yazar:
+    /// "oyunu kapattım ama ekran kartı açık" sorusunun cevabı.
+    /// </summary>
+    private void ReportHeldWhileIdle(Dxgi.Adapter a, double usage, List<GpuProcess>? processes)
+    {
+        if (usage >= 1 || processes is null)
+        {
+            _heldIdle.Remove(a.LuidKey);
+            return;
+        }
+        var names = string.Join(", ", processes.Select(p => $"{p.Name} ({p.DedicatedBytes / 1024d / 1024:0.#} MB)"));
+        var key = string.Join(",", processes.Select(p => p.Name));
+        if (!_heldIdle.TryGetValue(a.LuidKey, out var held) || held.Names != key)
+        {
+            _heldIdle[a.LuidKey] = (_clock.Elapsed, key);
+            return;
+        }
+        if (_clock.Elapsed - held.Since >= HeldIdleReport)
+            Log.Once($"gpu-held:{a.Name}:{key}", $"{a.Name} kullanılmadığı hâlde uyanık tutuluyor; kartı tutan programlar: {names}");
     }
 
     private readonly NvidiaTemperatureSensor _nvidia = new();

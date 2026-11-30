@@ -62,6 +62,9 @@ public sealed class ClockGauge : FrameworkElement
     public double Maximum { get => (double)GetValue(MaximumProperty); set => SetValue(MaximumProperty, value); }
     public string Title { get => (string)GetValue(TitleProperty); set => SetValue(TitleProperty, value); }
     public string Subtitle { get => (string)GetValue(SubtitleProperty); set => SetValue(SubtitleProperty, value); }
+    /// <summary>Alt yazı bilgi taşıyorsa (ör. kartı kullanan programlar) daha büyük ve parlak çizilir.</summary>
+    public static readonly DependencyProperty SubtitleEmphasisProperty = Reg(nameof(SubtitleEmphasis), false);
+    public bool SubtitleEmphasis { get => (bool)GetValue(SubtitleEmphasisProperty); set => SetValue(SubtitleEmphasisProperty, value); }
     public string ValueText { get => (string)GetValue(ValueTextProperty); set => SetValue(ValueTextProperty, value); }
     public string Unit { get => (string)GetValue(UnitProperty); set => SetValue(UnitProperty, value); }
     public string DetailText { get => (string)GetValue(DetailTextProperty); set => SetValue(DetailTextProperty, value); }
@@ -172,7 +175,10 @@ public sealed class ClockGauge : FrameworkElement
         dc.DrawText(title, new Point(c.X - title.Width / 2, c.Y + r * 0.60));
         if (!string.IsNullOrEmpty(Subtitle))
         {
-            var sub = Text(Subtitle, LabelFace, r * 0.06, DimText, dip, r * 0.8);
+            // Vurgulu alt yazı (ör. ekran kartını kullanan programlar): daha büyük, parlak ve vurgu renginde
+            var sub = SubtitleEmphasis
+                ? Text(Subtitle, TitleFace, r * 0.075, new SolidColorBrush(Accent), dip, r * 0.9)
+                : Text(Subtitle, LabelFace, r * 0.06, DimText, dip, r * 0.8);
             dc.DrawText(sub, new Point(c.X - sub.Width / 2, c.Y + r * 0.73));
         }
 

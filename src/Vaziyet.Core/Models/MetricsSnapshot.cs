@@ -27,7 +27,11 @@ public sealed record GpuMetrics(
     long DedicatedTotalBytes,
     long SharedUsedBytes,
     long SharedTotalBytes,
-    double? TemperatureC = null);
+    double? TemperatureC = null,
+    IReadOnlyList<GpuProcess>? Processes = null);
+
+/// <summary>Ekran kartında bellek tutan (kartı kullanan) bir program; çoktan aza sıralı gelir.</summary>
+public sealed record GpuProcess(string Name, long DedicatedBytes);
 
 public sealed record DiskMetrics(
     double ActivePercent,
