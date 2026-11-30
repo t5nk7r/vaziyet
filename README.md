@@ -1,115 +1,104 @@
-# Vaziyet — Sistem İzleyici
+<p align="center">
+  <img src="docs/vaziyet.png" alt="Vaziyet: bilgisayarda, tablette ve telefonda" width="900">
+</p>
 
-Windows bilgisayarın işlemci, bellek, ekran kartı, disk ve ağ kullanımını saat tasarımlı
-göstergelerle canlı gösteren bir masaüstü uygulaması. Mimari, ileride telefondan uzaktan
-izlemeye hazır olacak şekilde kuruldu.
+<h1 align="center">Vaziyet</h1>
 
-## Çalıştırma
+<p align="center">
+  Bilgisayarınızın işlemci, bellek, ekran kartı, disk ve ağ kullanımını saat kadranlarıyla canlı gösterir.<br>
+  İsterseniz aynı Wi-Fi'deki tablet ya da telefonunuzdan da izleyebilirsiniz.
+</p>
 
-```powershell
-dotnet run --project src/Vaziyet.Desktop
-```
+---
 
-Başka bir bilgisayardaki ajanı izlemek için:
+## Kurulum
 
-```powershell
-dotnet run --project src/Vaziyet.Desktop -- --remote http://192.168.1.20:5100 --token GIZLI
-```
+**Gerekenler:** Windows 10 veya 11 (64 bit). Başka bir şey kurmanız gerekmez.
 
-**Arka planda çalışma:** Pencereyi kapatmak programı sonlandırmaz; Vaziyet sistem tepsisine iner,
-ölçüm ve tablet yayını sürer. Tepsi simgesi: tıklayınca pencere açılır; sağ tık menüsünde
-"Windows açılınca başlat" (HKCU `Run` kaydı, `--minimized` ile pencere açmadan başlar) ve "Çıkış" var.
-Bu bilgisayarı izleyen kopyadan yalnızca bir tane çalışır; ikinci açılış, açık olanın penceresini öne getirir.
-`tools\install.ps1` güncellemeden önce çalışan kopyayı `Local\Vaziyet.Exit` sinyaliyle kapatır.
+1. [**Releases**](https://github.com/t5nk7r/vaziyet/releases/latest) sayfasından
+   **`Vaziyet-win-Setup.exe`** dosyasını indirin.
+2. Dosyaya çift tıklayın. Windows **"Windows bilgisayarınızı korudu"** uyarısı gösterirse
+   **Ek bilgi → Yine de çalıştır**'a tıklayın ([neden?](#windows-bilgisayarınızı-korudu-uyarısı-neden-çıkıyor)).
+3. Kurulum birkaç saniye sürer ve yönetici izni istemez. Bitince Vaziyet açılır; masaüstüne ve
+   Başlat menüsüne kısayol eklenir.
 
-## Mimari
+Kurmadan denemek için aynı sayfadaki **`Vaziyet-win-Portable.zip`** dosyasını açıp
+`Vaziyet.exe`'yi çalıştırabilirsiniz.
 
-```
-┌──────────────────────── Windows PC ────────────────────────┐
-│                                                            │
-│  Vaziyet.Collector.Windows      Vaziyet.Server             │
-│  (PDH sayaçları, DXGI, Win32)──▶(REST + WebSocket :5100)───┼──▶ Mobil uygulama (ileride)
-│            │                                               │      RemoteMetricsSource
-│            ▼                                               │
-│  Vaziyet.Desktop (WPF, saat göstergeleri)                  │
-└────────────────────────────────────────────────────────────┘
-              Hepsi Vaziyet.Core sözleşmesini paylaşır
-```
+### Tablet veya telefondan izleme
 
-| Proje | Görev | Platform |
-|---|---|---|
-| `Vaziyet.Core` | Veri modelleri, `IMetricsSource` sözleşmesi, JSON protokolü, `RemoteMetricsSource` (WebSocket istemcisi) | Her yer (net10.0) — mobil de kullanacak |
-| `Vaziyet.Collector.Windows` | Ölçüm: PDH (Görev Yöneticisi'nin sayaçları), DXGI (ekran kartları), `GlobalMemoryStatusEx`, ağ arayüzleri | Windows |
-| `Vaziyet.Server` | Herhangi bir `IMetricsSource`'u ağa yayınlar | net10.0 + ASP.NET Core |
-| `Vaziyet.Desktop` | WPF arayüz; `IMetricsSource` dışında hiçbir şey bilmez | Windows |
+1. Vaziyet'te sağ üstteki **⚙ Ayarlar**'ı açın ve **"Aynı Wi-Fi'deki cihazlar bağlanabilsin"** seçeneğini açın.
+2. Windows ağ erişimi için izin isterse **Özel ağlar**'a izin verin.
+3. Telefon ya da tablet kamerasıyla ekrandaki **QR kodu** okutun. Ya da cihazın tarayıcısına
+   ekranda yazan adresi yazıp anahtarı girin.
 
-Önemli fikir: **arayüz verinin nereden geldiğini bilmez.** Yerelde `WindowsMetricsCollector`,
-uzaktan `RemoteMetricsSource` kullanılır; ikisi de `IMetricsSource`. Mobil uygulama (ör. .NET MAUI)
-`Vaziyet.Core`'u doğrudan referans alıp aynı modelleri ve istemciyi kullanacak.
+Uygulama kurmanız gerekmez; sayfa tarayıcıda açılır, eski tabletlerde de çalışır.
 
-## Ajan API'si (protokol v1)
+### Kaldırma
 
-| Uç nokta | Açıklama |
-|---|---|
-| `GET /` | Tablet/telefon tarayıcı arayüzü (anahtarsız açılır, veriyi anahtarla ister) |
-| `GET /api/v1/agent` | Ajan kimliği |
-| `GET /api/v1/layout` | Kadran sırası `{"order":[…]}` (masaüstünde sürükleyerek belirlenen) |
-| `GET /api/v1/system` | Makine bilgisi (`SystemInfo`) |
-| `GET /api/v1/snapshot` | Son ölçüm (`MetricsSnapshot`) |
-| `WS /ws/v1/metrics` | Önce `{"type":"hello","system":{…}}`, sonra her saniye `{"type":"snapshot","snapshot":{…}}` |
+**Ayarlar → Uygulamalar** bölümünde **Vaziyet**'i seçip **Kaldır**'a tıklayın.
 
-Varsayılan olarak yalnızca `localhost`'tan erişilir. Telefondan erişim için
-`%APPDATA%\Vaziyet\settings.json` içinde:
+Ayrıntılı kullanım rehberi: [docs/KURULUM.md](docs/KURULUM.md)
 
-```json
-{ "Server": { "Enabled": true, "Port": 5100, "AllowRemote": true, "AccessToken": "uzun-rastgele-bir-anahtar" } }
-```
+---
 
-Uzaktan erişim açıkken token zorunludur; istemci `Authorization: Bearer <token>` başlığı gönderir.
-Token boş bırakılırsa Vaziyet `ABCD-EFGH` biçiminde okunması kolay bir anahtar üretir ve pencerenin
-altında adresle birlikte gösterir. Karşılaştırmada boşluk, tire ve harf büyüklüğü yok sayılır.
-Windows Güvenlik Duvarı'nda 5100 portuna izin vermek gerekir.
+## Soru – Cevap
 
-### Tablette / telefonda tarayıcıdan izleme
+### Kurulum dosyası neden bu kadar büyük (~95 MB)?
 
-Ayarlar penceresinden (⚙ ya da tepsi menüsü → Ayarlar) "Aynı Wi-Fi'deki cihazlar bağlanabilsin"
-açılır; pencere adresi, anahtarı ve bir QR kod gösterir. QR'daki bağlantı `http://…:5100/#k=ANAHTAR`
-biçimindedir: `#` sonrası sunucuya gitmez, sayfa anahtarı alıp saklar ve adresten siler.
-Ayarlar penceresi Windows Güvenlik Duvarı'nı da denetler (`NetworkAccess.cs`, yönetici yetkisi
-gerekmez); ağ "Genel" ise ağ ayarlarına yönlendirir, kural eksik/engelliyorsa "Düzelt" düğmesi
-yönetici onayıyla Özel ağ için izin kuralı ekler.
-Elle bağlanmak için aynı Wi-Fi'deki cihazın tarayıcısına adresi (ör. `http://192.168.1.20:5100`)
-yazın ve anahtarı girin. Sayfa (`src/Vaziyet.Server/Web/index.html`) tek dosyadır, yalnızca ES5 kullanır
-(Android 4.4 tarayıcısında da çalışsın diye). Veriyi WebSocket ile alır, anahtarı alt protokol adı
-(`vaziyet.token.<anahtar>`) olarak gönderir; WebSocket çalışmazsa saniyede bir HTTP ile sorar.
-Kadran sırası masaüstündekiyle aynıdır.
+Vaziyet'in kendi kodu 1 MB'tan küçüktür. Boyutun neredeyse tamamı, programın üzerinde çalıştığı
+**.NET** altyapısıdır. Bu altyapı pakete dahil edildi; böylece sizden ayrıca bir şey indirip kurmanız
+istenmez ve program her bilgisayarda aynı şekilde çalışır. Kurulduktan sonra diskte yaklaşık 200 MB yer kaplar.
 
-## Kayıt dosyası (sorun giderme)
+### "Windows bilgisayarınızı korudu" uyarısı neden çıkıyor?
 
-Vaziyet olanları `%APPDATA%\Vaziyet\log.txt` dosyasına (ayarların yanına) yazar (1 MB'ı geçince `log.old.txt`
-olur). İçinde sürüm, Windows/işlemci/ekran kartı bilgisi, hangi sıcaklıkların okunabildiği, yayın
-durumu, güvenlik duvarı durumu ve beklenmeyen hatalar bulunur; anahtar yazılmaz. Döngüde tekrar eden
-hatalar bir kez yazılır (`Log.Once`). Ayarlar → "Kayıt dosyasını göster" dosyayı Gezgin'de açar.
+Windows, **dijital imzası olmayan** ve henüz az indirilmiş programlarda bu uyarıyı gösterir.
+İmza sertifikaları yıllık ücretlidir; Vaziyet ücretsiz bir proje olduğu için şimdilik imzasızdır.
+Uyarı programın zararlı olduğu anlamına gelmez, Windows'un onu "tanımadığı" anlamına gelir.
+**Ek bilgi → Yine de çalıştır** ile devam edebilirsiniz. Bu uyarı yalnızca kurulumda bir kez çıkar.
 
-## Sıcaklıklar
+Kaynak kodun tamamı bu sayfada açıktır; isterseniz inceleyip kendiniz derleyebilirsiniz.
 
-Göstergenin üst ortasındaki küçük kadranda gösterilir (okunamıyorsa gizlenir). Yönetici yetkisi gerekmez.
+### Tarayıcı "bu dosya yaygın olarak indirilmiyor" diyor
 
-| Kaynak | Yöntem | Not |
-|---|---|---|
-| İşlemci | WMI `Win32_PerfFormattedData_Counters_ThermalZoneInformation` (ACPI termal bölge) | BIOS'un bildirdiği değer; çekirdek sensörü değil ama dizüstülerde işlemciyi yakından izler |
-| NVIDIA ekran kartı | NVAPI (`nvapi64.dll`), olmazsa NVML (`nvml.dll`) — ikisi de sürücüyle gelir | Yalnızca kart kullanımdayken okunur; boştaki kartı uyandırıp pil harcamamak için. Optimus dizüstülerde NVML 0 °C verebiliyor, NVAPI doğru değeri veriyor |
-| Intel/AMD tümleşik GPU, disk | — | Yönetici yetkisi + çekirdek sürücüsü gerektirir, şimdilik yok |
+Aynı nedenle (imzasız ve yeni bir dosya). Edge'de indirilenler listesinde **⋯ → Koru → Yine de koru**,
+Chrome'da **Yine de indir** seçeneğini kullanın.
 
-## Gösterge tasarımları
+### "Yine de çalıştır" düğmesi hiç çıkmıyor
 
-`GaugeViewModel` tasarımdan bağımsızdır. Saat tasarımı `Controls/ClockGauge.cs`'dir.
-Yeni bir tasarım için aynı özelliklere bağlanan yeni bir kontrol yazıp
-`MainWindow.xaml`'daki `DataTemplate`'i değiştirmek yeterli.
+Windows 11'de **Akıllı Uygulama Denetimi** açık olabilir; bu özellik imzasız programları seçenek
+sunmadan engeller. Şirket veya okul bilgisayarlarında ise yönetici imzasız programları engellemiş
+olabilir. Ayrıntılar: [docs/KURULUM.md](docs/KURULUM.md#windows-bilgisayarınızı-korudu-uyarısı)
 
+### Windows güvenlik duvarı neden izin istiyor?
 
+Yalnızca tablet/telefon erişimini açtığınızda istenir: tabletin bilgisayara bağlanabilmesi için
+Vaziyet'in ev ağından gelen bağlantıları kabul etmesi gerekir. **Yalnızca Özel ağlara** (ev/iş)
+izin verin; kafe gibi genel ağlarda kapalı kalır. Erişim kapalıyken Vaziyet ağa hiçbir şey açmaz.
+Bir sorun olursa Ayarlar'daki **Düzelt** düğmesi kuralı onarır.
 
-## Lisans
+### Verilerim bir yere gönderiliyor mu?
 
-[MIT](LICENSE) — serbestçe kullanılabilir, değiştirilebilir ve dağıtılabilir; telif satırı korunmalıdır.
+Hayır. Vaziyet internete hiçbir veri göndermez. Tablet erişimi açıksa kullanım bilgileri (yüzdeler,
+sıcaklıklar, hızlar) yalnızca aynı ağdaki ve **anahtarı bilen** cihazlara gösterilir.
 
+### Sıcaklık neden görünmüyor?
+
+İşlemci sıcaklığı, bilgisayarın bu bilgiyi Windows'a bildirdiği durumlarda gösterilir; bu
+dizüstülerde yaygındır, birçok masaüstü PC'de yoktur. NVIDIA ekran kartının sıcaklığı yalnızca kart
+kullanımdayken okunur. AMD ve Intel ekran kartları için sıcaklık henüz desteklenmiyor.
+
+### Pencereyi kapattım ama program kapanmadı
+
+Vaziyet, tabletin veri almaya devam etmesi için saatin yanındaki simgeye iner. Tamamen kapatmak için
+simgeye sağ tıklayıp **Çıkış**'ı seçin. Windows açılınca başlamasını **⚙ Ayarlar**'dan kapatabilirsiniz.
+
+### Bir sorunla karşılaştım
+
+[Issues](https://github.com/t5nk7r/vaziyet/issues) sayfasından bildirebilirsiniz. **⚙ Ayarlar →
+Kayıt dosyasını göster** ile açılan `log.txt` dosyasını da eklerseniz sorunu bulmak kolaylaşır
+(dosyada donanım bilgisi ve hatalar vardır, kişisel veri ya da anahtar yoktur).
+
+---
+
+<sub>Geliştiriciler için: [docs/GELISTIRME.md](docs/GELISTIRME.md) · Lisans: [MIT](LICENSE)</sub>
