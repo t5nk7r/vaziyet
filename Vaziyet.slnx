@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Vaziyet.Collector.Windows/Vaziyet.Collector.Windows.csproj" />
+    <Project Path="src/Vaziyet.Core/Vaziyet.Core.csproj" />
+    <Project Path="src/Vaziyet.Desktop/Vaziyet.Desktop.csproj" />
+    <Project Path="src/Vaziyet.Server/Vaziyet.Server.csproj" />
+  </Folder>
+</Solution>

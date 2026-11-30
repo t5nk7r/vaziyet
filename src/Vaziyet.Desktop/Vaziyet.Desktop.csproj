@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Yalnızca sistem tepsisi simgesi (NotifyIcon) için; WPF türleriyle çakışmasın diye genel using'leri eklenmez -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>Vaziyet.Desktop</RootNamespace>
+    <AssemblyName>Vaziyet</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\vaziyet.ico</ApplicationIcon>
+    <!-- Kurulum aracının (Velopack) kancaları WPF'ten önce çalışsın diye kendi Main'imiz -->
+    <StartupObject>Vaziyet.Desktop.Program</StartupObject>
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\vaziyet.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Ayarlar penceresindeki tablet bağlantı QR kodu (MIT lisanslı) -->
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <!-- Kurulum, kaldırma ve (ileride) otomatik güncelleme; sürüm tools\pack.ps1'deki vpk ile aynı olmalı -->
+    <PackageReference Include="Velopack" Version="1.2.161" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vaziyet.Core\Vaziyet.Core.csproj" />
+    <ProjectReference Include="..\Vaziyet.Collector.Windows\Vaziyet.Collector.Windows.csproj" />
+    <ProjectReference Include="..\Vaziyet.Server\Vaziyet.Server.csproj" />
+  </ItemGroup>
+</Project>

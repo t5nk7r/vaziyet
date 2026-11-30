@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Uzaktan izleme ajanı: herhangi bir IMetricsSource'u REST + WebSocket ile yayınlar.
+    Şimdilik masaüstü uygulamasının içinde çalışır; ileride ayrı bir Windows Servisi olarak da barındırılabilir.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Vaziyet.Server</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Tablet/telefon tarayıcısı için tek dosyalık arayüz (GET /) -->
+    <EmbeddedResource Include="Web\index.html" LogicalName="Vaziyet.Server.Web.index.html" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\Vaziyet.Core\Vaziyet.Core.csproj" />
+  </ItemGroup>
+</Project>

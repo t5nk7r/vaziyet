@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Platformdan bağımsız: Windows masaüstü, ileride mobil (MAUI) ve sunucu bu kütüphaneyi paylaşır. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Vaziyet.Core</RootNamespace>
+  </PropertyGroup>
+</Project>

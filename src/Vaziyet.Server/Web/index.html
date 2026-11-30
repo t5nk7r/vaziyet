@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0B0D12">
+<title>Vaziyet</title>
+<!--
+  Vaziyet tablet/telefon görünümü. Masaüstündeki saat tarzı kadranların tarayıcı sürümü.
+  Eski cihazlarda (Android 4.4 tarayıcısı) da çalışsın diye bilinçli olarak yalnızca ES5,
+  tek dosya ve dış bağımlılık yok. Veri: WebSocket (/ws/v1/metrics); olmazsa saniyede bir HTTP.
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0B0D12; color: #ECEFF4;
+    font-family: Roboto, "Segoe UI", Arial, sans-serif; -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: rgba(0,0,0,0); }
+  #top { position: absolute; left: 0; right: 0; top: 0; height: 58px; padding: 8px 18px 0; }
+  #name { font-size: 22px; font-weight: 300; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-right: 210px; }
+  #sys { font-size: 12px; color: #8A93A6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 210px 0 0; }
+  #pill { position: absolute; right: 18px; top: 13px; padding: 6px 12px; border-radius: 12px; background: #12151C;
+    border: 1px solid #1E2330; font-size: 13px; white-space: nowrap; }
+  #dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #FF5252; margin-right: 8px;
+    vertical-align: middle; position: relative; top: -1px; }
+  #dot.on { background: #69F0AE; }
+  #board { position: absolute; left: 0; right: 0; top: 58px; bottom: 0; }
+  .card { position: absolute; background: #12151C; border: 1px solid #1E2330; border-radius: 18px; }
+  .card canvas { position: absolute; }
+  #login { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background: rgba(11,13,18,0.97); z-index: 10; }
+  #login .box { position: absolute; left: 50%; top: 50px; width: 360px; margin-left: -180px; padding: 26px 24px;
+    background: #12151C; border: 1px solid #1E2330; border-radius: 18px; text-align: center; }
+  #login .t { font-size: 22px; font-weight: 300; }
+  #login .s { font-size: 13px; color: #8A93A6; margin: 8px 0 18px; line-height: 1.45; }
+  #key { width: 100%; font-size: 24px; letter-spacing: 3px; text-align: center; padding: 10px; border-radius: 10px;
+    border: 1px solid #2A303D; background: #0B0D12; color: #ECEFF4; outline: none; text-transform: uppercase; }
+  #go { width: 100%; margin-top: 14px; padding: 12px; font-size: 16px; border: 0; border-radius: 10px;
+    background: #4FC3F7; color: #0B0D12; font-weight: bold; }
+  #err { color: #FF5252; font-size: 13px; min-height: 18px; margin-top: 10px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div id="top">
+  <div id="name">Vaziyet</div>
+  <div id="sys">Bağlanılıyor…</div>
+  <div id="pill"><span id="dot"></span><span id="status">Bağlanılıyor…</span></div>
+</div>
+<div id="board"></div>
+<div id="login" class="hidden">
+  <div class="box">
+    <div class="t">Vaziyet'e bağlan</div>
+    <div class="s">Bilgisayardaki Vaziyet penceresinin en altında yazan<br>anahtarı girin. Bu cihaz anahtarı hatırlar.</div>
+    <input id="key" type="text" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH">
+    <button id="go" type="button">Bağlan</button>
+    <div id="err"></div>
+  </div>
+</div>
+<script>
+(function () {
+  'use strict';
+
+  var START = 135, SWEEP = 270, ANIM_MS = 700;
+  var WS_PATH = '/ws/v1/metrics', SNAPSHOT_PATH = '/api/v1/snapshot', SYSTEM_PATH = '/api/v1/system', LAYOUT_PATH = '/api/v1/layout';
+  var KEY_STORE = 'vaziyet.token';
+  var COL = {
+    cpu: '#4FC3F7', ram: '#B388FF', gpu: '#69F0AE', disk: '#FFD54F', net: '#FF8A65', up: '#4DD0E1', clock: '#80CBC4',
+    dim: '#8A93A6', bright: '#ECEFF4', off: '#3A4152', danger: '#FF5252', yellow: '#FFD54F', green: '#69F0AE'
+  };
+  var FONT = 'Roboto, "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+  var MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
+  var DAYS = ['PAZAR', 'PAZARTESİ', 'SALI', 'ÇARŞAMBA', 'PERŞEMBE', 'CUMA', 'CUMARTESİ'];
+  var NET_STOPS = [0, 0.1, 0.5, 1, 5, 10, 25, 50, 100, 250, 1000];
+  var NET_LABELS = ['0', '0,1', '0,5', '1', '5', '10', '25', '50', '100', '250', '1000'];
+  var SMOOTHING = 0.3;
+
+  function $(id) { return document.getElementById(id); }
+  var board = $('board');
+
+  // ------------------------------------------------------------------ yardımcılar
+  function rad(d) { return d * Math.PI / 180; }
+  function clamp(v, a, b) { return v < a ? a : (v > b ? b : v); }
+  function isNum(v) { return typeof v === 'number' && !isNaN(v); }
+  function now() { return window.performance && performance.now ? performance.now() : new Date().getTime(); }
+  function rgbOf(hex) { var n = parseInt(hex.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+  function rgba(hex, a) { var c = rgbOf(hex); return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')'; }
+  function shade(hex, k) { var c = rgbOf(hex); return 'rgb(' + Math.round(c[0] * k) + ',' + Math.round(c[1] * k) + ',' + Math.round(c[2] * k) + ')'; }
+  function font(weight, px) { return weight + ' ' + Math.max(1, px).toFixed(1) + 'px ' + FONT; }
+  function fmt(v, digits) { return v.toFixed(digits).replace('.', ','); }
+  function fmtOpt(v) { var s = fmt(v, 1); return s.slice(-2) === ',0' ? s.slice(0, -2) : s; }
+  function gb(b) { return b / 1073741824; }
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function normalizeToken(s) { return (s || '').replace(/[\s\-]/g, '').toUpperCase(); }
+
+  function rate(b) {
+    if (b >= 1048576) return fmt(b / 1048576, 1) + ' MB/s';
+    if (b >= 1024) return (b / 1024).toFixed(0) + ' KB/s';
+    return b.toFixed(0) + ' B/s';
+  }
+  function speedParts(mbps) {
+    if (mbps < 1) return [(mbps * 1000).toFixed(0), 'Kbps'];
+    if (mbps < 10) return [fmt(mbps, 1), 'Mbps'];
+    return [mbps.toFixed(0), 'Mbps'];
+  }
+  function netPosition(mbps) {
+    for (var i = 0; i < NET_STOPS.length - 1; i++) {
+      var lo = NET_STOPS[i], hi = NET_STOPS[i + 1];
+      if (mbps < hi) return (i + Math.max(0, mbps - lo) / (hi - lo)) * 10;
+    }
+    return 100;
+  }
+  function shortCpu(n) { return (n || '').replace('(R)', '').replace('(TM)', '').replace('CPU', '').replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''); }
+  function shortGpu(n) { return (n || '').replace('NVIDIA ', '').replace('(R)', '').replace('AMD ', '').replace(/^\s+|\s+$/g, ''); }
+
+  /** Metni genişliğe sığdırır; sığmazsa sonuna … koyar. */
+  function fit(ctx, s, maxW) {
+    if (ctx.measureText(s).width <= maxW) return s;
+    while (s.length > 1 && ctx.measureText(s + '…').width > maxW) s = s.slice(0, -1);
+    return s + '…';
+  }
+
+  // ------------------------------------------------------------------ animasyon
+  function anim(v) { return { from: v, to: v, t0: -1e9 }; }
+  function animValue(a, t) {
+    var p = clamp((t - a.t0) / ANIM_MS, 0, 1), e = 1 - Math.pow(1 - p, 3);
+    return a.from + (a.to - a.from) * e;
+  }
+  function setAnim(a, v, t) { a.from = animValue(a, t); a.to = v; a.t0 = t; }
+  function animating(a, t) { return a && t - a.t0 < ANIM_MS; }
+
+  // ------------------------------------------------------------------ çizim parçaları (masaüstü ClockGauge ile aynı ölçüler)
+  function circle(ctx, cx, cy, r) { ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2, false); }
+
+  function arc(ctx, cx, cy, R, startDeg, sweepDeg, color, width, round) {
+    if (sweepDeg <= 0) return;
+    ctx.beginPath();
+    ctx.arc(cx, cy, R, rad(startDeg), rad(startDeg + sweepDeg), false);
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = round ? 'round' : 'butt';
+    ctx.stroke();
+  }
+
+  function drawCase(ctx, cx, cy, r) {
+    var kx = Math.cos(rad(60)), ky = Math.sin(rad(60));
+    var bezel = ctx.createLinearGradient(cx - r * kx, cy - r * ky, cx + r * kx, cy + r * ky);
+    bezel.addColorStop(0, '#4A5160'); bezel.addColorStop(1, '#14161B');
+    circle(ctx, cx, cy, r); ctx.fillStyle = bezel; ctx.fill();
+    circle(ctx, cx, cy, r * 0.955); ctx.strokeStyle = 'rgba(0,0,0,0.376)'; ctx.lineWidth = r * 0.02; ctx.stroke();
+    var face = ctx.createRadialGradient(cx, cy - 0.279 * r, 0, cx, cy - 0.186 * r, 1.302 * r);
+    face.addColorStop(0, '#232937'); face.addColorStop(1, '#0C0E13');
+    circle(ctx, cx, cy, r * 0.93); ctx.fillStyle = face; ctx.fill();
+  }
+
+  function drawHub(ctx, cx, cy, r, accent) {
+    var cap = ctx.createRadialGradient(cx, cy, 0, cx, cy, r * 0.075);
+    cap.addColorStop(0, '#6B7385'); cap.addColorStop(1, '#1A1D24');
+    circle(ctx, cx, cy, r * 0.075); ctx.fillStyle = cap; ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+    circle(ctx, cx, cy, r * 0.028); ctx.fillStyle = accent; ctx.fill();
+  }
+
+  /** Açı: ekran koordinatında derece (0° = saat 3, saat yönünde artar). */
+  function drawHand(ctx, cx, cy, r, deg, color, w, len, tail) {
+    var a = rad(deg), dx = Math.cos(a), dy = Math.sin(a), nx = -dy, ny = dx;
+    var tipX = cx + dx * r * len, tipY = cy + dy * r * len;
+    var tlX = cx - dx * r * tail, tlY = cy - dy * r * tail;
+    function shape(ox, oy) {
+      ctx.beginPath();
+      ctx.moveTo(tlX + nx * w * 0.6 + ox, tlY + ny * w * 0.6 + oy);
+      ctx.lineTo(cx + nx * w + ox, cy + ny * w + oy);
+      ctx.lineTo(tipX + nx * w * 0.12 + ox, tipY + ny * w * 0.12 + oy);
+      ctx.lineTo(tipX - nx * w * 0.12 + ox, tipY - ny * w * 0.12 + oy);
+      ctx.lineTo(cx - nx * w + ox, cy - ny * w + oy);
+      ctx.lineTo(tlX - nx * w * 0.6 + ox, tlY - ny * w * 0.6 + oy);
+      ctx.closePath();
+    }
+    shape(r * 0.012, r * 0.02); ctx.fillStyle = 'rgba(0,0,0,0.44)'; ctx.fill();
+    shape(0, 0);
+    var g = ctx.createLinearGradient(tlX, tlY, tipX, tipY);
+    g.addColorStop(0, shade(color, 0.55)); g.addColorStop(1, color);
+    ctx.fillStyle = g; ctx.fill();
+  }
+
+  function drawTemperature(ctx, cx, cy, rr, c) {
+    var color = c < 60 ? COL.green : (c < 80 ? COL.yellow : COL.danger), ratio = clamp(c / 100, 0, 1);
+    circle(ctx, cx, cy, rr); ctx.fillStyle = 'rgba(8,10,14,0.63)'; ctx.fill();
+    ctx.strokeStyle = '#2A303D'; ctx.lineWidth = rr * 0.06; ctx.stroke();
+    arc(ctx, cx, cy, rr * 0.78, START, SWEEP, COL.off, rr * 0.12, false);
+    if (ratio > 0) arc(ctx, cx, cy, rr * 0.78, START, SWEEP * ratio, color, rr * 0.12, true);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle'; ctx.font = font(600, rr * 0.62); ctx.fillStyle = COL.bright;
+    ctx.fillText(Math.round(c).toString(), cx, cy - rr * 0.06);
+    ctx.textBaseline = 'alphabetic'; ctx.font = font(400, rr * 0.34); ctx.fillStyle = color;
+    ctx.fillText('°C', cx, cy + rr * 0.74);
+  }
+
+  /** Büyük değer + küçük renkli birim, ortalanmış ve aynı taban çizgisinde. */
+  function drawReading(ctx, cx, base, r, big, small, smallColor) {
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    ctx.font = font(300, r * 0.24); var bw = ctx.measureText(big).width;
+    ctx.font = font(400, r * 0.085); var sw = ctx.measureText(small).width;
+    var x = cx - (bw + r * 0.03 + sw) / 2;
+    ctx.font = font(300, r * 0.24); ctx.fillStyle = COL.bright; ctx.fillText(big, x, base);
+    ctx.font = font(400, r * 0.085); ctx.fillStyle = smallColor; ctx.fillText(small, x + bw + r * 0.03, base);
+  }
+
+  function drawCentered(ctx, s, cx, base, weight, px, color, maxW) {
+    ctx.textAlign = 'center'; ctx.textBaseline = 'alphabetic';
+    ctx.font = font(weight, px); ctx.fillStyle = color;
+    ctx.fillText(maxW ? fit(ctx, s, maxW) : s, cx, base);
+  }
+
+  /** Kasa ve (saat için) sabit çizgi/rakamlar bir kez çizilip saklanır; her karede yalnızca kopyalanır. */
+  function staticLayer(it) {
+    if (it.layer) return it.layer;
+    var c = document.createElement('canvas'), px = Math.round(it.size * it.dpr);
+    c.width = px; c.height = px;
+    var ctx = c.getContext('2d'), r = it.size / 2;
+    ctx.scale(it.dpr, it.dpr);
+    drawCase(ctx, r, r, r);
+    if (it.kind === 'clock') {
+      for (var i = 0; i < 60; i++) {
+        var hour = i % 5 === 0, a = rad(-90 + i * 6), inner = hour ? r * 0.855 : r * 0.875;
+        ctx.beginPath();
+        ctx.moveTo(r + inner * Math.cos(a), r + inner * Math.sin(a));
+        ctx.lineTo(r + r * 0.905 * Math.cos(a), r + r * 0.905 * Math.sin(a));
+        ctx.strokeStyle = hour ? COL.dim : COL.off; ctx.lineWidth = hour ? r * 0.022 : r * 0.010; ctx.lineCap = 'butt';
+        ctx.stroke();
+        if (hour && i !== 30) { // 6'nın yerinde gün adı yazıyor
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = font(400, r * 0.095); ctx.fillStyle = COL.dim;
+          ctx.fillText((i === 0 ? 12 : i / 5).toString(), r + r * 0.68 * Math.cos(a), r + r * 0.68 * Math.sin(a));
+        }
+      }
+    }
+    it.layer = c;
+    return c;
+  }
+
+  function begin(it) {
+    var ctx = it.ctx;
+    ctx.setTransform(it.dpr, 0, 0, it.dpr, 0, 0);
+    ctx.clearRect(0, 0, it.size, it.size);
+    ctx.drawImage(staticLayer(it), 0, 0, it.size, it.size);
+    return ctx;
+  }
+
+  function drawGauge(g, t) {
+    var ctx = begin(g), r = g.size / 2, cx = r, cy = r;
+    var max = g.max > 0 ? g.max : 100;
+    var ratio = clamp(animValue(g.val, t) / max, 0, 1);
+    var accent = ratio >= 0.9 ? COL.danger : g.accent;
+
+    // Değer yayı
+    var arcR = r * 0.80;
+    arc(ctx, cx, cy, arcR, START, SWEEP, COL.off, r * 0.035, true);
+    if (ratio > 0.002) {
+      arc(ctx, cx, cy, arcR, START, SWEEP * ratio, rgba(accent, 0.25), r * 0.09, true);
+      arc(ctx, cx, cy, arcR, START, SWEEP * ratio, accent, r * 0.035, true);
+    }
+
+    // Çizgiler: dört grupta toplanıp tek seferde çizilir (eski cihazlarda hız için)
+    var groups = [[accent, r * 0.022], [accent, r * 0.010], [COL.off, r * 0.022], [COL.off, r * 0.010]];
+    var paths = [[], [], [], []], labels = [];
+    for (var i = 0; i <= 50; i++) {
+      var tt = i / 50, major = i % 5 === 0, a = rad(START + SWEEP * tt);
+      var inner = major ? r * 0.855 : r * 0.875, lit = ratio > 0 && tt <= ratio + 1e-6;
+      paths[(lit ? 0 : 2) + (major ? 0 : 1)].push(a, inner);
+      if (major) labels.push([g.labels ? g.labels[i / 5] : Math.round(max * tt).toString(), a]);
+    }
+    ctx.lineCap = 'butt';
+    for (var k = 0; k < 4; k++) {
+      if (!paths[k].length) continue;
+      ctx.beginPath();
+      for (var j = 0; j < paths[k].length; j += 2) {
+        var ang = paths[k][j], inn = paths[k][j + 1], ca = Math.cos(ang), sa = Math.sin(ang);
+        ctx.moveTo(cx + inn * ca, cy + inn * sa);
+        ctx.lineTo(cx + r * 0.905 * ca, cy + r * 0.905 * sa);
+      }
+      ctx.strokeStyle = groups[k][0]; ctx.lineWidth = groups[k][1]; ctx.stroke();
+    }
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = font(400, r * 0.085); ctx.fillStyle = COL.dim;
+    for (var m = 0; m < labels.length; m++)
+      ctx.fillText(labels[m][0], cx + r * 0.68 * Math.cos(labels[m][1]), cy + r * 0.68 * Math.sin(labels[m][1]));
+
+    // Yazılar
+    drawReading(ctx, cx, cy + r * 0.375, r, g.valueText, g.unit, g.accent);
+    if (g.detail) drawCentered(ctx, g.detail, cx, cy + r * 0.484, 400, r * 0.06, COL.dim, r * 0.8);
+    drawCentered(ctx, g.title, cx, cy + r * 0.701, 600, r * 0.095, g.accent);
+    if (g.subtitle) drawCentered(ctx, g.subtitle, cx, cy + r * 0.794, 400, r * 0.06, COL.dim, r * 0.8);
+    if (isNum(g.temp)) drawTemperature(ctx, cx, cy - r * 0.40, r * 0.20, g.temp);
+
+    // İbreler
+    if (g.sec) drawHand(ctx, cx, cy, r, START + SWEEP * clamp(animValue(g.sec, t) / max, 0, 1), g.secAccent, r * 0.018, 0.66, 0.16);
+    drawHand(ctx, cx, cy, r, START + SWEEP * ratio, accent, r * 0.032, 0.76, 0.16);
+    drawHub(ctx, cx, cy, r, accent);
+  }
+
+  function drawClock(it) {
+    var ctx = begin(it), r = it.size / 2, cx = r, cy = r, d = new Date();
+    var h = d.getHours(), mi = d.getMinutes(), s = d.getSeconds();
+    // Sade kadran: saati ibreler söyler; altta yalnızca tarih ve gün
+    drawCentered(ctx, d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(), cx, cy + r * 0.49, 400, r * 0.085, COL.bright, r * 0.9);
+    drawCentered(ctx, DAYS[d.getDay()], cx, cy + r * 0.701, 600, r * 0.095, COL.clock);
+    var minutes = mi + s / 60, hours = h % 12 + minutes / 60;
+    drawHand(ctx, cx, cy, r, -90 + hours * 30, COL.bright, r * 0.040, 0.48, 0.10);
+    drawHand(ctx, cx, cy, r, -90 + minutes * 6, COL.bright, r * 0.030, 0.72, 0.12);
+    drawHand(ctx, cx, cy, r, -90 + s * 6, COL.clock, r * 0.012, 0.80, 0.20);
+    drawHub(ctx, cx, cy, r, COL.clock);
+  }
+
+  // ------------------------------------------------------------------ kadranlar ve yerleşim
+  var items = [], order = [], gpuCount = -1, clock = null;
+  var system = null, downSmooth = null, upSmooth = null;
+
+  function makeItem(key, kind, idx) {
+    var card = document.createElement('div'), cv = document.createElement('canvas');
+    card.className = 'card'; card.appendChild(cv);
+    return { key: key, kind: kind, idx: idx, card: card, cv: cv, ctx: cv.getContext('2d'), size: 0, dpr: 1, layer: null, dirty: true };
+  }
+  function makeGauge(key, title, accent, idx) {
+    var g = makeItem(key, 'gauge', idx);
+    g.title = title; g.accent = accent; g.subtitle = ''; g.max = 100; g.labels = null;
+    g.val = anim(0); g.sec = null; g.secAccent = COL.bright;
+    g.valueText = ''; g.unit = '%'; g.detail = ''; g.temp = NaN;
+    return g;
+  }
+
+  /** İşlemciye gömülü ekran kartı, yanında ayrı bir kart varsa gösterilmez (masaüstüyle aynı kural). */
+  function integratedBesideDiscrete(gpus, i) {
+    var min = 512 * 1024 * 1024, other = false;
+    for (var k = 0; k < gpus.length; k++) if (gpus[k].dedicatedTotalBytes >= min) other = true;
+    return gpus[i].dedicatedTotalBytes < min && other;
+  }
+
+  function build(snap) {
+    var gpus = snap.gpus || [], list = [], n = 0;
+    list.push(makeGauge('cpu', 'İŞLEMCİ', COL.cpu, n++));
+    list.push(makeGauge('ram', 'BELLEK', COL.ram, n++));
+    clock = makeItem('clock', 'clock', n++);
+    list.push(clock);
+    for (var i = 0; i < gpus.length; i++) {
+      if (integratedBesideDiscrete(gpus, i)) continue;
+      var g = makeGauge('gpu' + i, 'EKRAN KARTI', COL.gpu, n++);
+      g.subtitle = shortGpu(gpus[i].name);
+      list.push(g);
+    }
+    list.push(makeGauge('disk', 'DİSK', COL.disk, n++));
+    var net = makeGauge('net', 'AĞ', COL.net, n++);
+    net.labels = NET_LABELS; net.sec = anim(0); net.secAccent = COL.up; net.unit = 'Mbps';
+    net.subtitle = 'indirme · yükleme (ince)';
+    list.push(net);
+
+    board.innerHTML = '';
+    items = list;
+    arrange();
+  }
+
+  /** Masaüstünde sürükleyerek belirlenen sıra uygulanır; listede olmayanlar varsayılan sırayla sona. */
+  function arrange() {
+    var rank = {};
+    for (var i = 0; i < order.length; i++) if (!(order[i] in rank)) rank[order[i]] = i;
+    items.sort(function (a, b) {
+      var ra = a.key in rank ? rank[a.key] : 1000 + a.idx, rb = b.key in rank ? rank[b.key] : 1000 + b.idx;
+      return ra - rb;
+    });
+    for (var k = 0; k < items.length; k++) board.appendChild(items[k].card);
+    layout();
+  }
+
+  /** Ekranı en büyük kadranlar sığacak şekilde sütun/satıra böler (yatay ve dikey ekran). */
+  function layout() {
+    var W = board.clientWidth, H = board.clientHeight, n = items.length, gap = 12;
+    if (!n || W < 50 || H < 50) return;
+    var best = 0, cols = 1;
+    for (var c = 1; c <= n; c++) {
+      var rows = Math.ceil(n / c);
+      var s = Math.min((W - gap * (c + 1)) / c, (H - gap * (rows + 1)) / rows);
+      if (s > best) { best = s; cols = c; }
+    }
+    var size = Math.floor(best), rowsN = Math.ceil(n / cols);
+    var top0 = Math.floor((H - (rowsN * size + (rowsN - 1) * gap)) / 2);
+    var dpr = window.devicePixelRatio || 1;
+    for (var i = 0; i < n; i++) {
+      var it = items[i], row = Math.floor(i / cols), col = i % cols;
+      var inRow = row === rowsN - 1 ? n - row * cols : cols;
+      var left0 = Math.floor((W - (inRow * size + (inRow - 1) * gap)) / 2);
+      var st = it.card.style;
+      st.left = (left0 + col * (size + gap)) + 'px'; st.top = (top0 + row * (size + gap)) + 'px';
+      st.width = size + 'px'; st.height = size + 'px';
+      var pad = Math.round(size * 0.045), inner = size - 2 * pad - 2;
+      if (it.size !== inner || it.dpr !== dpr) {
+        it.size = inner; it.dpr = dpr; it.layer = null;
+        it.cv.width = Math.round(inner * dpr); it.cv.height = Math.round(inner * dpr);
+        it.cv.style.width = inner + 'px'; it.cv.style.height = inner + 'px';
+      }
+      it.cv.style.left = pad + 'px'; it.cv.style.top = pad + 'px';
+      it.dirty = true;
+    }
+    kick();
+  }
+
+  // ------------------------------------------------------------------ çizim döngüsü (yalnızca değişen kadranlar çizilir)
+  var raf = window.requestAnimationFrame || window.webkitRequestAnimationFrame ||
+    function (f) { return setTimeout(function () { f(); }, 33); };
+  var scheduled = false, lastFrame = 0;
+
+  function kick() { if (!scheduled) { scheduled = true; raf(frame); } }
+
+  function frame() {
+    scheduled = false;
+    var t = now();
+    if (t - lastFrame < 30) { kick(); return; } // ~30 kare/sn yeter; eski işlemciyi yormasın
+    lastFrame = t;
+    var more = false;
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (!it.size) continue;
+      var moving = it.kind === 'gauge' && (animating(it.val, t) || animating(it.sec, t));
+      if (!it.dirty && !moving) continue;
+      if (it.kind === 'clock') drawClock(it); else drawGauge(it, t);
+      it.dirty = false;
+      if (moving) more = true;
+    }
+    if (more) kick();
+  }
+
+  function tickClock() {
+    if (clock) { clock.dirty = true; kick(); }
+    checkStale();
+    setTimeout(tickClock, 1005 - new Date().getMilliseconds());
+  }
+
+  // ------------------------------------------------------------------ veriyi kadranlara uygula
+  function setPercent(g, pct, t) { setAnim(g.val, pct, t); g.valueText = Math.round(pct).toString(); }
+
+  function applySnapshot(s) {
+    var gpus = s.gpus || [];
+    if (gpus.length !== gpuCount) { gpuCount = gpus.length; build(s); }
+    var t = now();
+    for (var i = 0; i < items.length; i++) {
+      var g = items[i], k = g.key;
+      if (g.kind !== 'gauge') continue;
+      if (k === 'cpu') {
+        g.subtitle = system ? shortCpu(system.cpuName) : '';
+        setPercent(g, s.cpu.usagePercent, t);
+        g.detail = isNum(s.cpu.frequencyMHz) ? fmt(s.cpu.frequencyMHz / 1000, 2) + ' GHz' : '';
+        g.temp = isNum(s.cpu.temperatureC) ? s.cpu.temperatureC : NaN;
+      } else if (k === 'ram') {
+        setPercent(g, s.memory.usagePercent, t);
+        g.detail = fmt(gb(s.memory.usedBytes), 1) + ' / ' + fmt(gb(s.memory.totalBytes), 1) + ' GB';
+      } else if (k === 'disk') {
+        setPercent(g, s.disk.activePercent, t);
+        g.detail = 'Oku ' + rate(s.disk.readBytesPerSec) + ' · Yaz ' + rate(s.disk.writeBytesPerSec);
+      } else if (k === 'net') {
+        var down = s.network.downloadBytesPerSec * 8 / 1e6, up = s.network.uploadBytesPerSec * 8 / 1e6;
+        downSmooth = downSmooth === null ? down : downSmooth + SMOOTHING * (down - downSmooth);
+        upSmooth = upSmooth === null ? up : upSmooth + SMOOTHING * (up - upSmooth);
+        setAnim(g.val, netPosition(downSmooth), t);
+        setAnim(g.sec, netPosition(upSmooth), t);
+        var p = speedParts(downSmooth), q = speedParts(upSmooth);
+        g.valueText = p[0]; g.unit = p[1];
+        g.detail = '↓ ' + p[0] + ' ' + p[1] + '   ↑ ' + q[0] + ' ' + q[1];
+      } else if (k.indexOf('gpu') === 0) {
+        var gpu = gpus[parseInt(k.slice(3), 10)];
+        if (!gpu) continue;
+        setPercent(g, gpu.usagePercent, t);
+        g.temp = isNum(gpu.temperatureC) ? gpu.temperatureC : NaN;
+        g.detail = gpu.dedicatedTotalBytes >= 256 * 1024 * 1024
+          ? 'VRAM ' + fmt(gb(gpu.dedicatedUsedBytes), 1) + ' / ' + fmt(gb(gpu.dedicatedTotalBytes), 1) + ' GB'
+          : 'Paylaşımlı bellek ' + fmt(gb(gpu.sharedUsedBytes), 1) + ' GB';
+      }
+      g.dirty = true;
+    }
+    kick();
+  }
+
+  function applySystem(sys) {
+    system = sys;
+    $('name').textContent = sys.machineName;
+    $('sys').textContent = sys.cpuName + '  ·  ' + sys.logicalProcessors + ' mantıksal işlemci  ·  ' + fmtOpt(gb(sys.totalMemoryBytes)) + ' GB RAM';
+    loadLayout();
+  }
+
+  function loadLayout() {
+    request(LAYOUT_PATH, function (status, data) {
+      if (status !== 200 || !data || !data.order) return;
+      var next = data.order;
+      if (next.join(',') === order.join(',')) return;
+      order = next;
+      if (items.length) arrange();
+    });
+  }
+
+  // ------------------------------------------------------------------ bağlantı
+  var token = '', gen = 0, ws = null, useWs = !!window.WebSocket, wsFails = 0, retryTimer = null, pollTimer = null;
+  var lastData = 0, connected = false, mode = '';
+  try { token = localStorage.getItem(KEY_STORE) || ''; } catch (e) { }
+
+  // QR kodla gelindiyse anahtar adresin sonunda (#k=…): sunucuya hiç gitmez; alınır, saklanır ve adresten silinir.
+  (function () {
+    var m = /[#&]k=([^&]+)/.exec(location.hash || '');
+    if (!m) return;
+    token = normalizeToken(decodeURIComponent(m[1]));
+    try { localStorage.setItem(KEY_STORE, token); } catch (e) { }
+    try { history.replaceState(null, '', location.pathname); } catch (e) { location.hash = ''; }
+  })();
+
+  function setStatus(on, text) {
+    connected = on;
+    $('dot').className = on ? 'on' : '';
+    $('status').textContent = text;
+  }
+
+  function checkStale() {
+    if (connected && new Date().getTime() - lastData > 5000) setStatus(false, 'Veri gelmiyor…');
+  }
+
+  function onData(snap) {
+    lastData = new Date().getTime();
+    if (!connected) setStatus(true, 'Canlı · ' + mode);
+    applySnapshot(snap);
+  }
+
+  function request(path, cb) {
+    var x = new XMLHttpRequest(), done = false;
+    x.open('GET', path + '?_=' + new Date().getTime(), true);
+    if (token) x.setRequestHeader('Authorization', 'Bearer ' + token);
+    x.onreadystatechange = function () {
+      if (x.readyState !== 4 || done) return;
+      done = true;
+      var data = null;
+      if (x.status === 200) { try { data = JSON.parse(x.responseText); } catch (e) { } }
+      cb(x.status, data);
+    };
+    try { x.timeout = 5000; } catch (e) { }
+    x.send();
+  }
+
+  function stopAll() {
+    gen++;
+    if (ws) { ws.onopen = ws.onclose = ws.onmessage = ws.onerror = null; try { ws.close(); } catch (e) { } ws = null; }
+    clearTimeout(retryTimer); clearTimeout(pollTimer);
+  }
+
+  function start() {
+    stopAll();
+    var g = gen;
+    if (useWs) openWs(g); else poll(g);
+  }
+
+  function later(g, fn, ms) { retryTimer = setTimeout(function () { if (g === gen) fn(g); }, ms); }
+
+  function openWs(g) {
+    var url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + WS_PATH, opened = false, sock;
+    // Tarayıcılar WebSocket'e başlık ekleyemez; anahtar alt protokol adıyla gönderilir.
+    try { sock = token ? new WebSocket(url, ['vaziyet', 'vaziyet.token.' + token]) : new WebSocket(url, 'vaziyet'); }
+    catch (e) { useWs = false; poll(g); return; }
+    ws = sock;
+    sock.onopen = function () { opened = true; wsFails = 0; mode = 'WebSocket'; };
+    sock.onmessage = function (ev) {
+      var m;
+      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.type === 'hello' && m.system) applySystem(m.system);
+      else if (m.type === 'snapshot' && m.snapshot) onData(m.snapshot);
+    };
+    sock.onclose = function () {
+      if (g !== gen) return;
+      ws = null;
+      if (opened) { setStatus(false, 'Bağlantı koptu…'); later(g, openWs, 1500); return; }
+      // Hiç açılamadı: nedenini düz HTTP ile öğren (anahtar mı, bilgisayar mı, WebSocket mi?)
+      wsFails++;
+      request(SYSTEM_PATH, function (status) {
+        if (g !== gen) return;
+        if (status === 401) needKey(token ? 'Anahtar hatalı, tekrar deneyin.' : '');
+        else if (status === 0) { setStatus(false, 'Bilgisayara ulaşılamıyor…'); later(g, openWs, 3000); }
+        else if (wsFails >= 2) { useWs = false; poll(g); } // HTTP çalışıyor, WebSocket çalışmıyor
+        else later(g, openWs, 1000);
+      });
+    };
+  }
+
+  function poll(g) {
+    if (g !== gen) return;
+    var t0 = new Date().getTime();
+    mode = 'HTTP';
+    if (!system) request(SYSTEM_PATH, function (st, d) { if (st === 200 && d) applySystem(d); });
+    request(SNAPSHOT_PATH, function (status, data) {
+      if (g !== gen) return;
+      if (status === 401) { needKey(token ? 'Anahtar hatalı, tekrar deneyin.' : ''); return; }
+      if (status === 200 && data) onData(data);
+      else if (status === 0) setStatus(false, 'Bilgisayara ulaşılamıyor…');
+      pollTimer = setTimeout(function () { poll(g); }, Math.max(200, 1000 - (new Date().getTime() - t0)));
+    });
+  }
+
+  function needKey(msg) {
+    stopAll();
+    setStatus(false, 'Anahtar gerekli');
+    $('err').textContent = msg || '';
+    $('key').value = '';
+    $('login').className = '';
+  }
+
+  function submitKey() {
+    var t = normalizeToken($('key').value);
+    if (!t) { $('err').textContent = 'Anahtarı yazın.'; return; }
+    token = t;
+    try { localStorage.setItem(KEY_STORE, t); } catch (e) { }
+    $('login').className = 'hidden';
+    $('key').blur();
+    setStatus(false, 'Bağlanılıyor…');
+    wsFails = 0;
+    start();
+  }
+
+  $('go').onclick = submitKey;
+  $('key').onkeydown = function (e) { if ((e.keyCode || e.which) === 13) submitKey(); };
+
+  // Üst bilgiye dokununca tam ekran (destekleyen tarayıcılarda)
+  $('top').onclick = function () {
+    var el = document.documentElement;
+    var req = el.requestFullscreen || el.webkitRequestFullscreen || el.webkitRequestFullScreen;
+    if (req) { try { req.call(el); } catch (e) { } }
+  };
+
+  window.onresize = function () { layout(); };
+  window.addEventListener('orientationchange', function () { setTimeout(layout, 300); }, false);
+  setInterval(loadLayout, 15000);
+
+  tickClock();
+  start();
+})();
+</script>
+</body>
+</html>

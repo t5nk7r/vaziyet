@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Windows'a özgü ölçüm: PDH performans sayaçları, DXGI, Win32. Dış paket bağımlılığı yok. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Vaziyet.Collector.Windows</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ACPI termal bölge sıcaklığı için WMI (dil bağımsız, yönetici yetkisi gerekmez) -->
+    <PackageReference Include="System.Management" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Vaziyet.Core\Vaziyet.Core.csproj" />
+  </ItemGroup>
+</Project>
