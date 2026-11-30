@@ -15,15 +15,15 @@
 
 **Gerekenler:** Windows 10 veya 11 (64 bit). Başka bir şey kurmanız gerekmez.
 
-1. [**Releases**](https://github.com/t5nk7r/vaziyet/releases/latest) sayfasından
-   **`Vaziyet-win-Setup.exe`** dosyasını indirin.
+1. ⬇️ **[Vaziyet-win-Setup.exe dosyasını indirin](https://github.com/t5nk7r/vaziyet/releases/latest/download/Vaziyet-win-Setup.exe)** (~95 MB).
+   Tüm sürümler ve notlar: [Releases](https://github.com/t5nk7r/vaziyet/releases)
 2. Dosyaya çift tıklayın. Windows **"Windows bilgisayarınızı korudu"** uyarısı gösterirse
    **Ek bilgi → Yine de çalıştır**'a tıklayın ([neden?](#windows-bilgisayarınızı-korudu-uyarısı-neden-çıkıyor)).
 3. Kurulum birkaç saniye sürer ve yönetici izni istemez. Bitince Vaziyet açılır; masaüstüne ve
    Başlat menüsüne kısayol eklenir.
 
-Kurmadan denemek için aynı sayfadaki **`Vaziyet-win-Portable.zip`** dosyasını açıp
-`Vaziyet.exe`'yi çalıştırabilirsiniz.
+Kurmadan denemek için **[Vaziyet-win-Portable.zip](https://github.com/t5nk7r/vaziyet/releases/latest/download/Vaziyet-win-Portable.zip)**
+dosyasını indirip açın ve `Vaziyet.exe`'yi çalıştırın.
 
 ### Tablet veya telefondan izleme
 
